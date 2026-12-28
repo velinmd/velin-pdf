@@ -1,3 +1,5 @@
+![Velin PDF. A Rust engine for PDF readers.](https://raw.githubusercontent.com/velinmd/velin-pdf/main/.github/brand/preview.png)
+
 # Velin PDF
 
 A Rust library for building PDF readers. Open a document, render pages, extract
