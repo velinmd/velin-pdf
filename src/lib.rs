@@ -8,6 +8,7 @@ mod ocr;
 mod structure;
 mod text;
 mod write;
+mod xmp;
 pub use annotations::*;
 use hayro::kurbo::Affine;
 use hayro::{
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::{cell::OnceCell, collections::HashMap, path::Path};
 pub use structure::*;
 pub use text::*;
+pub use xmp::Xmp;
 
 #[derive(Debug)]
 pub enum Error {

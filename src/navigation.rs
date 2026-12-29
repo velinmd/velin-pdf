@@ -49,6 +49,9 @@ pub struct Metadata {
     pub created: Option<String>,
     pub modified: Option<String>,
     pub language: Option<String>,
+    /// The catalog metadata stream, independent of the legacy document fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp: Option<crate::Xmp>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Destination {
@@ -179,6 +182,7 @@ impl Document {
             created: m.creation_date.map(date),
             modified: m.modification_date.map(date),
             language: string(&self.root(), "Lang"),
+            xmp: self.xmp(),
         }
     }
     pub fn page_labels(&self) -> &[String] {

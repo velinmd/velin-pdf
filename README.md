@@ -71,6 +71,23 @@ format. Link targets are untrusted data. The library never follows them or
 executes PDF actions. Validate URLs and paths before opening them. Treat
 anchors, recognized text and caches as potentially private document content.
 
+### Document metadata
+
+`Document::metadata()` keeps the document information dictionary and catalog
+language separate from the optional `xmp` field. `Document::xmp()` reads just
+the catalog XMP packet. When both sources supply a title or a date, the caller
+can inspect both values.
+
+`Xmp::properties` uses qualified keys such as `dc:title`. Language alternatives
+are keyed by language, lists are arrays in packet order, nested records are
+objects and simple values stay strings. `Xmp::namespaces` maps each prefix to
+its URI. URLs are data and are never fetched.
+
+The reader accepts UTF-8 XML
+in unfiltered or Flate-compressed document streams up to 2 MiB before and
+after decoding. DTDs are disabled. The parser limits XML nodes, namespaces
+and nesting. Unreadable packets leave the rest of the document available.
+
 ## Local OCR on macOS
 
 Compile the optional Apple Vision helper with Swift.
