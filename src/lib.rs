@@ -47,6 +47,7 @@ pub enum Error {
     Ocr(String),
     TextLimit,
     ImageLimit,
+    InvalidImage,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +61,7 @@ impl std::fmt::Display for Error {
             Self::InvalidAnnotation => f.write_str("invalid annotation"),
             Self::UnsupportedEdit(reason) => f.write_str(reason),
             Self::Ocr(reason) => write!(f, "recognition failed: {reason}"),
+            Self::InvalidImage => f.write_str("missing or undecodable image"),
             Self::ImageLimit => f.write_str("page image limit exceeded"),
             Self::TextLimit => f.write_str("page text limit exceeded"),
         }

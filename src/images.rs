@@ -19,8 +19,94 @@ pub struct ImagePlacement {
 const LIMIT: usize = 4096;
 const MAX_MARKS: usize = 32_768;
 
+/// An embedded raster in its native pixel orientation, before placement on the page.
+pub struct ExtractedImage {
+    /// Decoded source pixels, including any associated alpha channel.
+    pub bitmap: Bitmap,
+    /// Original JPEG bytes when the stream is a standalone JPEG without an
+    /// external mask or PDF-specific sample mapping.
+    pub jpeg: Option<Vec<u8>>,
+}
+
+fn extract(raster: &hi::RasterImage<'_>) -> Result<ExtractedImage> {
+    const MAX_PIXELS: u64 = 40_000_000;
+    let valid = |w: u32, h: u32| w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MAX_PIXELS;
+    if !valid(raster.width(), raster.height()) {
+        return Err(Error::ImageLimit);
+    }
+    let mut bitmap = None;
+    raster.with_rgba(
+        |pixels, mask| {
+            let (width, height) = (pixels.width(), pixels.height());
+            if !valid(width, height) {
+                return;
+            }
+            let n = width as usize * height as usize;
+            let mut rgba = Vec::with_capacity(n * 4);
+            match pixels {
+                hi::ImageData::Rgb(rgb) if rgb.data.len() == 3 * n => {
+                    for pixel in rgb.data.as_chunks::<3>().0 {
+                        rgba.extend_from_slice(pixel);
+                        rgba.push(255);
+                    }
+                }
+                hi::ImageData::Luma(luma) if luma.data.len() == n => {
+                    for v in luma.data {
+                        rgba.extend_from_slice(&[v, v, v, 255]);
+                    }
+                }
+                _ => return,
+            }
+            if let Some(alpha) = mask {
+                if !valid(alpha.width, alpha.height)
+                    || alpha.data.len() != alpha.width as usize * alpha.height as usize
+                {
+                    return;
+                }
+                for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let x = ((i % width as usize) as u64 * u64::from(alpha.width)
+                        / u64::from(width)) as usize;
+                    let y = ((i / width as usize) as u64 * u64::from(alpha.height)
+                        / u64::from(height)) as usize;
+                    pixel[3] = alpha.data[y * alpha.width as usize + x];
+                }
+            }
+            bitmap = Some(Bitmap {
+                width,
+                height,
+                rgba,
+            });
+        },
+        None,
+    );
+    let bitmap = bitmap.ok_or(Error::InvalidImage)?;
+    let dict = raster.stream().dict();
+    let filter = dict.get::<Name>("Filter").or_else(|| {
+        let array = dict.get::<Array>("Filter")?;
+        let mut filters = array.iter::<Name>();
+        let first = filters.next()?;
+        filters.next().is_none().then_some(first)
+    });
+    let jpeg = if filter.is_some_and(|f| matches!(f.as_str(), "DCTDecode" | "DCT"))
+        && !["Decode", "Mask", "SMask", "SMaskInData"]
+            .iter()
+            .any(|key| dict.contains_key(*key))
+    {
+        let bytes = raster.stream().raw_data();
+        (bytes.len() <= 64 * 1024 * 1024
+            && bytes.starts_with(&[255, 216])
+            && bytes.ends_with(&[255, 217]))
+        .then(|| bytes.into_owned())
+    } else {
+        None
+    };
+    Ok(ExtractedImage { bitmap, jpeg })
+}
+
 #[derive(Default)]
 struct Images {
+    target: Option<usize>,
+    extracted: Option<Result<ExtractedImage>>,
     images: Vec<ImagePlacement>,
     marks: Vec<Rect>,
     clips: Vec<Option<kurbo::Rect>>,
@@ -121,6 +207,9 @@ impl<'a> hi::Device<'a> for Images {
             self.mark(bounds);
             return;
         };
+        if self.target == Some(self.images.len()) {
+            self.extracted = Some(extract(&raster));
+        }
         let [a, b, c, d, _, _] = props.transform.as_coeffs();
         let dict = raster.stream().dict();
         let isolated = ((a == 0. && d == 0.) || (b == 0. && c == 0.))
@@ -147,9 +236,7 @@ impl<'a> hi::Device<'a> for Images {
     }
 }
 impl Reader<'_> {
-    /// Enumerate page-content raster placements without decoding their samples.
-    /// Stencils are paint masks. Annotation appearances are excluded.
-    pub fn images(&self, index: usize) -> Result<Vec<ImagePlacement>> {
+    fn scan_images(&self, index: usize, target: Option<usize>) -> Result<Images> {
         let p = self.doc.page(index)?;
         let mut ctx = hi::Context::new(
             p.transform,
@@ -161,11 +248,28 @@ impl Reader<'_> {
                 ..Default::default()
             },
         );
-        let mut scan = Images::default();
+        let mut scan = Images {
+            target,
+            ..Default::default()
+        };
         hi::interpret_page(p.raw, &mut ctx, &mut scan);
         if scan.images.len() > LIMIT {
             return Err(Error::ImageLimit);
         }
+        Ok(scan)
+    }
+    /// Extract one source raster by its zero-based position in [Self::images].
+    /// Does not render the page or apply its transform, clipping or decorations.
+    pub fn extract_image(&self, index: usize, placement: usize) -> Result<ExtractedImage> {
+        self.scan_images(index, Some(placement))?
+            .extracted
+            .unwrap_or(Err(Error::InvalidImage))
+    }
+    /// Enumerate page-content raster placements without decoding their samples.
+    /// Stencils are paint masks. Annotation appearances are excluded.
+    pub fn images(&self, index: usize) -> Result<Vec<ImagePlacement>> {
+        let p = self.doc.page(index)?;
+        let mut scan = self.scan_images(index, None)?;
         if scan.images.is_empty() {
             return Ok(Vec::new());
         }

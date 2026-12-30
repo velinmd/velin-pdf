@@ -77,3 +77,21 @@ fn excessive_placements_do_not_return_a_partial_index() {
     let doc = fixture(&format!("{IMAGE}\n").repeat(4097), "", "");
     assert!(matches!(doc.reader().images(0), Err(Error::ImageLimit)));
 }
+
+#[test]
+fn extract_native_samples_independent_of_page_placement() {
+    let doc = fixture(
+        &format!("{IMAGE} q 50 0 0 40 145 40 cm /I Do Q"),
+        "/Rotate 90",
+        "",
+    );
+    let r = doc.reader();
+    for i in [0, 1] {
+        let source = r.extract_image(0, i).unwrap();
+        assert_eq!((source.bitmap.width, source.bitmap.height), (2, 1));
+        assert_eq!(source.bitmap.rgba, b"ABC\xffDEF\xff");
+        assert!(source.jpeg.is_none());
+    }
+    assert!(matches!(r.extract_image(0, 2), Err(Error::InvalidImage)));
+    assert!(matches!(r.extract_image(1, 0), Err(Error::NoPage(1))));
+}
