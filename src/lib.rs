@@ -11,6 +11,11 @@ mod write;
 mod xmp;
 pub use annotations::*;
 use hayro::kurbo::Affine;
+use hayro::vello_cpu::color::{
+    AlphaColor, Srgb,
+    palette::css::{TRANSPARENT, WHITE},
+};
+use hayro::vello_cpu::peniko::ImageAlphaType;
 use hayro::{
     RenderCache,
     hayro_interpret::{InterpreterCache, InterpreterSettings, RenderContent, TransformExt},
@@ -123,7 +128,7 @@ impl Rect {
         Self::new(r.x0, r.y0, r.x1, r.y1)
     }
 }
-/// Unpremultiplied RGBA on white paper. No toolkit or window required.
+/// Unpremultiplied RGBA, one row at a time from the top left. No toolkit or window required.
 pub struct Bitmap {
     pub width: u32,
     pub height: u32,
@@ -234,7 +239,24 @@ pub struct Reader<'a> {
     interpret: InterpreterCache<'a>,
 }
 impl Reader<'_> {
+    /// Draw on opaque white paper.
     pub fn render(&self, page: usize, scale: f32, layer: Layer) -> Result<Bitmap> {
+        self.render_on(page, scale, layer, WHITE)
+    }
+
+    /// Draw on a transparent surface. Unpainted areas have zero alpha.
+    /// White marks, images and explicit page backgrounds remain part of the content.
+    pub fn render_transparent(&self, page: usize, scale: f32, layer: Layer) -> Result<Bitmap> {
+        self.render_on(page, scale, layer, TRANSPARENT)
+    }
+
+    fn render_on(
+        &self,
+        page: usize,
+        scale: f32,
+        layer: Layer,
+        bg_color: AlphaColor<Srgb>,
+    ) -> Result<Bitmap> {
         let p = self.doc.page(page)?;
         let (w, h) = p.raw.render_dimensions();
         if !scale.is_finite()
@@ -259,13 +281,13 @@ impl Reader<'_> {
             &hayro::PixmapSettings {
                 x_scale: scale,
                 y_scale: scale,
-                bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+                bg_color,
             },
         );
         Ok(Bitmap {
             width: image.width().into(),
             height: image.height().into(),
-            rgba: image.data_as_u8_slice().to_vec(),
+            rgba: image.take_rgba8(ImageAlphaType::Alpha),
         })
     }
 }

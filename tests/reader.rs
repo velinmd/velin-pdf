@@ -5,6 +5,10 @@ use velin_pdf::*;
 // cross-reference representations and an indirect annotation array.
 fn fixture(stream: bool) -> Vec<u8> {
     let content = "/P << /MCID 0 >> BDC BT /F1 14 Tf 30 180 Td (Hello reader) Tj 0 -18 Td (another line) Tj ET EMC\n/H1 << /MCID 1 >> BDC BT /F1 14 Tf 30 130 Td (Chapter two) Tj ET EMC";
+    fixture_with_content(stream, content)
+}
+
+fn fixture_with_content(stream: bool, content: &str) -> Vec<u8> {
     let body = format!(
         "<< /Length {} >>\nstream\n{content}\nendstream",
         content.len()
@@ -81,6 +85,38 @@ fn navigation() -> Result<()> {
     assert_eq!(links[0].bounds, Rect::new(30., 28., 90., 45.));
     Ok(())
 }
+#[test]
+fn transparent_paper_preserves_painted_white_and_straight_alpha() -> Result<()> {
+    let d = Document::from_bytes(fixture_with_content(
+        false,
+        "1 g 10 10 30 30 re f 1 0 0 rg 60.5 10 30 30 re f",
+    ))?;
+    let reader = d.reader();
+    let transparent = reader.render_transparent(0, 1., Layer::Page)?;
+    let white = reader.render(0, 1., Layer::Page)?;
+    assert_eq!(
+        (transparent.width, transparent.height),
+        (white.width, white.height)
+    );
+    assert!(white.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+    assert_eq!(&transparent.rgba[..4], &[0, 0, 0, 0]);
+    let pixels = transparent.rgba.as_chunks::<4>().0.iter();
+    assert!(pixels.clone().any(|p| *p == [255, 255, 255, 255]));
+    assert!(
+        pixels
+            .clone()
+            .any(|p| (1..255).contains(&p[3]) && p[0] == 255)
+    );
+    for (p, q) in pixels.zip(white.rgba.as_chunks::<4>().0.iter()) {
+        for c in 0..3 {
+            let on_white = (p[c] as u16 * p[3] as u16 + 127) / 255 + (255 - p[3]) as u16;
+            assert!(on_white.abs_diff(q[c] as u16) <= 1);
+        }
+    }
+    assert!(reader.render_transparent(0, 0., Layer::All).is_err());
+    Ok(())
+}
+
 #[test]
 fn text_and_geometry() -> Result<()> {
     let d = Document::from_bytes(fixture(false))?;
