@@ -3,6 +3,7 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 mod annotations;
+mod images;
 mod navigation;
 mod ocr;
 mod structure;
@@ -24,6 +25,7 @@ use hayro::{
         object::{Array, Dict, MaybeRef, Name, ObjRef, Object},
     },
 };
+pub use images::*;
 pub use navigation::*;
 pub use ocr::*;
 use serde::{Deserialize, Serialize};
@@ -44,6 +46,7 @@ pub enum Error {
     UnsupportedEdit(&'static str),
     Ocr(String),
     TextLimit,
+    ImageLimit,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -57,6 +60,7 @@ impl std::fmt::Display for Error {
             Self::InvalidAnnotation => f.write_str("invalid annotation"),
             Self::UnsupportedEdit(reason) => f.write_str(reason),
             Self::Ocr(reason) => write!(f, "recognition failed: {reason}"),
+            Self::ImageLimit => f.write_str("page image limit exceeded"),
             Self::TextLimit => f.write_str("page text limit exceeded"),
         }
     }

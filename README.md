@@ -50,6 +50,7 @@ fn main() -> Result<()> {
 | Opening | Use `Document::open` for paths or `from_bytes` for owned buffers. Retry `PasswordRequired` with `Document::with_password(bytes, password)`. |
 | Navigation | `metadata`, `outline`, `page_labels`, `page_by_label` and `Page::links` expose book structure, named destinations, internal jumps, URLs and remote document targets. |
 | Rendering | `render` draws on white paper. `render_transparent` preserves unpainted areas as transparent. Both return straight RGBA. Choose page content, annotation appearances or both. `thumbnail` scales the longest side. `Bitmap::rotated` applies an extra quarter or half turn. |
+| Images | `Reader::images` lists raster placements in paint order with page bounds, declared pixel dimensions and a conservative hint for isolated images. Repeated uses are separate. Stencils and annotation appearances are excluded. Pages above 4,096 placements return `ImageLimit`. |
 | Selection | `PageText` exposes glyphs, words, lines and paragraphs. Use `word_at`, `select` or `passage` to get text and per-line rectangles. |
 | Search | Search a single `PageText` or all native text with `Reader::search`. Index pages separately to support library-wide search and cancellation. |
 | Passage links | Serialize an `Anchor` with Serde. It contains the quote, surrounding text, page and byte offset. `resolve` looks for a unique best match and can follow a passage to another page. |
